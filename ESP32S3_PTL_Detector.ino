@@ -30,9 +30,9 @@ ESP32-S3-WROOM-1 (N16R8) — PTL No (A–F) Detector v3.3
 
 // ============================================================================
 
-const char *ssid = "Cse aa";
+const char *ssid = "";
 
-const char *password = "abhi@100";
+const char *password = "";
 
 
 
