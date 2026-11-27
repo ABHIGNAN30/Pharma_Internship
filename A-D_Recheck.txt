@@ -1,0 +1,57 @@
+PTL A and D shape recheck
+=========================
+
+Replayed 1,632 archived 480 x 320 PNGs at default detector settings.
+Before the patch, all 1,632 outcomes matched the archived filenames.
+After the patch, 25 false activations cleared. All six reference cards still detected.
+All 18 previously accepted valid A images and all 17 accepted valid D images stayed accepted.
+The 26 previous misses and nine other false activations had the same outcomes.
+An additional 262 samples included 140 orange 4 and purple O variations, source-card variants and two provided preview crops.
+All 140 additional distractors stayed off after the patch. No previously accepted valid card was lost.
+
+Six orange 4s and six purple Os from the archived set now leave all LEDs off.
+Six purple rings, six purple ovals and one purple outlined box now leave all LEDs off.
+
+The image links below retain their original filenames, which record the historical outcomes.
+This was a software replay of the firmware detector. Live camera measurements were not taken.
+Retested sketch SHA-256 671A8A84BCA983EC776C55FE8EAA841229D061114DD51327AF92047EA3396558
+
+Corrected outcomes
+------------------
+Passed/0291_purple-ring-23px-bright-background_expected-off_actual-d.png | before D | after OFF
+Passed/0292_purple-ring-23px-cool-background_expected-off_actual-d.png | before D | after OFF
+Passed/0293_purple-ring-38px-bright-background_expected-off_actual-d.png | before D | after OFF
+Passed/0294_purple-ring-38px-cool-background_expected-off_actual-d.png | before D | after OFF
+Passed/0295_purple-ring-65px-bright-background_expected-off_actual-d.png | before D | after OFF
+Passed/0296_purple-ring-65px-cool-background_expected-off_actual-d.png | before D | after OFF
+Passed/0339_purple-oval-23px-bright-background_expected-off_actual-d.png | before D | after OFF
+Passed/0340_purple-oval-23px-cool-background_expected-off_actual-d.png | before D | after OFF
+Passed/0341_purple-oval-38px-bright-background_expected-off_actual-d.png | before D | after OFF
+Passed/0342_purple-oval-38px-cool-background_expected-off_actual-d.png | before D | after OFF
+Passed/0343_purple-oval-65px-bright-background_expected-off_actual-d.png | before D | after OFF
+Passed/0344_purple-oval-65px-cool-background_expected-off_actual-d.png | before D | after OFF
+Passed/0774_purple-outlined-box-38px-cool-background_expected-off_actual-d.png | before D | after OFF
+Passed/1203_purple-o-serif-23px-bright-background_expected-off_actual-d.png | before D | after OFF
+Passed/1204_purple-o-serif-23px-cool-background_expected-off_actual-d.png | before D | after OFF
+Passed/1205_purple-o-serif-38px-bright-background_expected-off_actual-d.png | before D | after OFF
+Passed/1206_purple-o-serif-38px-cool-background_expected-off_actual-d.png | before D | after OFF
+Passed/1207_purple-o-serif-65px-bright-background_expected-off_actual-d.png | before D | after OFF
+Passed/1208_purple-o-serif-65px-cool-background_expected-off_actual-d.png | before D | after OFF
+Passed/1275_orange-4-23px-bright-background_expected-off_actual-a.png | before A | after OFF
+Passed/1276_orange-4-23px-cool-background_expected-off_actual-a.png | before A | after OFF
+Passed/1277_orange-4-38px-bright-background_expected-off_actual-a.png | before A | after OFF
+Passed/1278_orange-4-38px-cool-background_expected-off_actual-a.png | before A | after OFF
+Passed/1279_orange-4-65px-bright-background_expected-off_actual-a.png | before A | after OFF
+Passed/1280_orange-4-65px-cool-background_expected-off_actual-a.png | before A | after OFF
+
+Other previously reported false activations
+-------------------------------------------
+Passed/0109_a-in-red_expected-off_actual-a.png | before and after A
+Passed/0121_b-in-cyan_expected-off_actual-b.png | before and after B
+Passed/0731_yellow-grid-23px-bright-background_expected-off_actual-e.png | before and after E
+Passed/0732_yellow-grid-23px-cool-background_expected-off_actual-e.png | before and after E
+Passed/0733_yellow-grid-38px-bright-background_expected-off_actual-e.png | before and after E
+Passed/0734_yellow-grid-38px-cool-background_expected-off_actual-e.png | before and after E
+Passed/0735_yellow-grid-65px-bright-background_expected-off_actual-e.png | before and after E
+Passed/0736_yellow-grid-65px-cool-background_expected-off_actual-e.png | before and after E
+Passed/1403_yellow-l-23px-bright-background_expected-off_actual-e.png | before and after E
