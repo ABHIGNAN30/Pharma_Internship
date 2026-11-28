@@ -30,9 +30,9 @@ ESP32-S3-WROOM-1 (N16R8) — PTL No (A–F) Detector v3.3
 
 // ============================================================================
 
-const char *ssid = "";
+const char *ssid = "Cse aa";
 
-const char *password = "";
+const char *password = "abhi@100";
 
 
 
@@ -459,6 +459,12 @@ else h = 240 + (60 * (r - g)) / d;
 
 
 
+// Share the blue-shifted purple boundary between B and D.
+static bool isMutedViolet(int h, int s, int rv, int r, int g, int b) {
+  return h >= 222 && h <= 250 && s >= 43 && s <= 125 &&
+      rv <= 72 && r >= g - 14 && b >= max(r, g) + 22;
+}
+
 static int colorMatchScore(int idx, int r, int g, int b, int bgR, int bgG, int bgB,
 
 int& outH, int& outS, int& outV, int& outRelV) {
@@ -490,6 +496,14 @@ const int brownMaxRelV = 66;
 
 
 
+// Brown can lose much of its absolute chroma against a cyan display.
+if (idx == 5 && bgG >= bgR + 10 && bgB >= bgR + 10 && rv <= 55 &&
+    (r - g) - (bgR - bgG) >= 14 && (r - b) - (bgR - bgB) >= 27 &&
+    r >= g - 5 && r >= b) return 70;
+// A dark brown F can approach gray on a brightly lit display. Require
+// a warm channel ordering and strong contrast against the background.
+if (idx == 5 && rv <= 44 && h >= 42 && h <= 72 &&
+    r >= g - 3 && r >= b + 8 && g >= b + 5) return 70;
 if (chroma < (g_relaxedColor ? 10 : 14)) return 0;
 
 // A cool background can make dark purple look blue. Check whether the
@@ -498,13 +512,17 @@ const bool coolBackground = bgG >= bgR + 6 && bgB >= bgR + 6;
 const int redOverGreen = (r - g) - (bgR - bgG);
 const bool purpleUnderCoolLight = coolBackground && h >= 190 && h <= blueMaxHue && rv <= 60 &&
     b >= g + 4 && redOverGreen >= 0 && (b - g) - (bgB - bgG) >= 7;
+const bool violetUnderCoolLight = coolBackground && h >= 222 && h <= blueMaxHue &&
+    rv <= 65 && s >= 30 && redOverGreen >= 8 && b - g >= 2 * max(0, g - r);
 
+
+const bool coolViolet = s <= 155 && (purpleUnderCoolLight || violetUnderCoolLight);
 
 switch (idx) {
 
 case 0: // A — Orange
 
-if (h >= orangeYellowHue || rv <= brownMaxRelV) return 0;
+if ((!g_relaxedColor && h < 8) || h >= orangeYellowHue || rv <= brownMaxRelV) return 0;
 
 if (h >= (8 - relax) && h <= (45 + relax) && s >= (42 - relax) && rv >= 50 && r > b + 28) return 100;
 
@@ -514,7 +532,7 @@ return 0;
 
 case 1: // B — Blue (B > R + 12)
 
-if (h > blueMaxHue || purpleUnderCoolLight) return 0;
+if ((!g_relaxedColor && h < 190) || h > blueMaxHue || coolViolet || isMutedViolet(h, s, rv, r, g, b)) return 0;
 
 if (h >= (185 - relax) && h <= (252 + relax) && s >= (35 - relax) && rv <= 88 && b > r + 12) return 100;
 
@@ -531,7 +549,7 @@ if (h >= (102 - relax) && h <= (182 + relax) && s >= (45 - relax) && rv <= 90 &&
 return 0;
 
 case 3: // D — Purple
-      if (h <= blueMaxHue) return purpleUnderCoolLight ? 70 : 0;
+      if (h <= blueMaxHue) return coolViolet ? 70 : 0;
       if (h >= (220 - relax) && h <= (345 + relax) && s >= (16 - relax/2) && rv <= 88 && b > g + 4 && r >= g) return 100;
       if (h >= 210 && h <= 355 && s >= 12 && rv <= 92 && b > g + 2) return 70;
       return 0;
@@ -678,7 +696,25 @@ static bool hasDShape(const uint16_t rows[20]) {
       __builtin_clz(upperMiddle) - __builtin_clz(lowerMiddle);
   const int rightInset = __builtin_ctz(top) + __builtin_ctz(bottom) -
       __builtin_ctz(upperMiddle) - __builtin_ctz(lowerMiddle);
-  return leftInset <= 4 && rightInset >= 3;
+  if (leftInset > 4 || rightInset < 3) return false;
+
+  // Both sides of an O curve inward. A D's right edge should curve
+  // appreciably more than its left edge across the top and bottom.
+  int capAsymmetry = 0, middleAsymmetry = 0;
+  int capRows = 0, middleRows = 0;
+  for (int y = 1; y <= 18; y++) {
+    if (!rows[y]) continue;
+    const int asymmetry = __builtin_ctz(rows[y]) - (__builtin_clz(rows[y]) - 16);
+    if (y <= 3 || y >= 16) {
+      capAsymmetry += asymmetry;
+      capRows++;
+    } else if (y >= 6 && y <= 13) {
+      middleAsymmetry += asymmetry;
+      middleRows++;
+    }
+  }
+  return capRows >= 4 && middleRows >= 6 &&
+      5 * (capAsymmetry * middleRows - middleAsymmetry * capRows) >= 6 * capRows * middleRows;
 }
 
 static bool hasLeftStem(const uint16_t rows[20], int columns) {
@@ -710,15 +746,36 @@ static bool hasBShape(const uint16_t rows[20]) {
   return false;
 }
 
-static bool hasFShape(const uint16_t rows[20]) {
+static bool hasEShape(const uint16_t rows[20]) {
+  // The long top and middle arms distinguish E from a yellow L.
+  int topArmRows = 0, middleArmRows = 0;
+  for (int y = 0; y <= 5; y++) {
+    if (popcount16(rows[y] & 0x00FFU) >= 4) topArmRows++;
+  }
+  for (int y = 6; y <= 14; y++) {
+    if (popcount16(rows[y] & 0x00FFU) >= 3) middleArmRows++;
+  }
+  return topArmRows >= 2 && middleArmRows >= 2;
+}
+
+static bool hasFShape(const uint16_t rows[20], int iou) {
   int topBarRows = 0, middleBarRows = 0;
   for (int y = 0; y < 5; y++) {
     if (popcount16(rows[y] & 0x00FFU) >= 4) topBarRows++;
   }
   for (int y = 6; y < 14; y++) {
-    if (popcount16(rows[y] & 0x00FFU) >= 4) middleBarRows++;
+    // A strong F match can have a shorter center arm under blur.
+    const bool longArm = popcount16(rows[y] & 0x00FFU) >= 4;
+    const bool shortArm = iou >= 60 && popcount16(rows[y] & 0x01FFU) >= 3;
+    if (longArm || shortArm) middleBarRows++;
   }
-  return topBarRows >= 2 && middleBarRows >= 1 && hasLeftStem(rows, 8);
+  // A P can match both bars, but its upper bowl closes on the right.
+  int openUpperRows = 0;
+  for (int y = 5; y < 9; y++) {
+    if (popcount16(rows[y] & 0x003FU) <= 1) openUpperRows++;
+  }
+  return topBarRows >= 2 && middleBarRows >= 1 && openUpperRows >= 2 &&
+      hasLeftStem(rows, 8) && countGlyphOpenings(rows, 12) == 0;
 }
 
 
@@ -731,8 +788,8 @@ static bool hasFShape(const uint16_t rows[20]) {
 
 static const int FIRST_LABEL_GLYPH_MARK = 3;
 
-static bool matchesPtlGlyph(const PtlGlyph& glyph, int mark, int expected);
-static bool matchesPtlGlyph(const PtlGlyph& glyph, int mark, int expected) {
+static bool matchesPtlGlyph(const PtlGlyph& glyph, int mark, int expected, int minScore);
+static bool matchesPtlGlyph(const PtlGlyph& glyph, int mark, int expected, int minScore) {
   // Individual P, T, L, N and o shapes normalized from the reference cards.
   static const uint16_t GLYPHS[5][20] = {
     {0xFFE0, 0xFFFC, 0xFFFE, 0xFCFE, 0xF83F, 0xF81F, 0xF81F, 0xF81F, 0xF81F, 0xF83E,
@@ -761,9 +818,33 @@ static bool matchesPtlGlyph(const PtlGlyph& glyph, int mark, int expected) {
   }
 
   const int expectedScore = shiftTolerantIoU(rows, GLYPHS[expected]);
-  if (expectedScore < 45) return false;
+  if (expectedScore < minScore) return false;
   for (int other = 0; other < 5; other++) {
     if (other != expected && shiftTolerantIoU(rows, GLYPHS[other]) >= expectedScore) return false;
+  }
+
+  if (expected == 0) {
+    // P has a right side to its upper bowl and a single stem below it.
+    // F lacks the bowl, and R has an additional stroke on the lower right.
+    int bowlRows = 0, lowerRightRows = 0;
+    for (int y = 4; y < 9; y++) {
+      if (rows[y] & 0x003FU) bowlRows++;
+    }
+    for (int y = 14; y < 20; y++) {
+      if (rows[y] & 0x007FU) lowerRightRows++;
+    }
+    if (bowlRows < 3 || lowerRightRows >= 3) return false;
+  }
+  if (expected == 3) {
+    static const uint16_t M_LOOKALIKE[2][20] = {
+    {0x7C3E, 0x7C3E, 0x7C3E, 0x7C3E, 0x7C3E, 0x7E7E, 0x7E7E, 0x7E7E, 0x766E, 0x766E,
+     0x766E, 0x77EE, 0x77EE, 0x73CE, 0x73CE, 0x73CE, 0x73CE, 0x73CE, 0x73CE, 0x718E},
+    {0x781C, 0x781E, 0x7C1E, 0x7C3E, 0x7C3E, 0x7C3E, 0x6C36, 0x6E66, 0x6666, 0x6666,
+     0x666E, 0x666E, 0x67EE, 0x63CE, 0x63CE, 0x63CE, 0x63CE, 0x638E, 0x618E, 0x6186}
+    };
+    for (const auto& lookalike : M_LOOKALIKE) {
+      if (shiftTolerantIoU(rows, lookalike) >= expectedScore) return false;
+    }
   }
   return true;
 }
@@ -772,7 +853,22 @@ static int labelLuminance(int pixel) {
   return (g_r[pixel] + 2 * g_g[pixel] + g_b[pixel]) / 4;
 }
 
-static void detectPtlLabel(DetectResult& best) {
+static int ptlLabelBackground(int top, int bottom) {
+  int brightSum = 0, brightCount = 0;
+  for (int y = top; y < bottom; y++) {
+    for (int x = 0; x < PTL_SPLIT_X; x++) {
+      const int luma = labelLuminance(y * IMG_W + x);
+      if (luma >= 112) {
+        brightSum += luma;
+        brightCount++;
+      }
+    }
+  }
+  return brightCount < 200 ? 0 : brightSum / brightCount;
+}
+
+static void detectPtlLabel(DetectResult& best, int textLimit, int rowTop, int rowBottom, bool rowRetry) {
+  if (textLimit == 0) return;
   // Normalized PTL No glyphs from the reference cards, in 16-bit sections.
   static const uint16_t LABEL[12][3] = {
     {0xF8FE, 0x2002, 0x0400}, {0xFCFF, 0x2007, 0x0C00},
@@ -783,21 +879,8 @@ static void detectPtlLabel(DetectResult& best) {
     {0xC018, 0x3E06, 0x1C7E}, {0x0000, 0x0802, 0x041C}
   };
 
-  int brightSum = 0, brightCount = 0;
-  for (int y = 0; y < IMG_H; y++) {
-    for (int x = 0; x < PTL_SPLIT_X; x++) {
-      const int luma = labelLuminance(y * IMG_W + x);
-      if (luma >= 112) {
-        brightSum += luma;
-        brightCount++;
-      }
-    }
-  }
-  if (brightCount < 200) return;
-  const int textLimit = ((brightSum / brightCount) * 56) / 100;
-
   // Segment the text by brightness contrast. Keep its pixels for template matching.
-  for (int y = 0; y < IMG_H; y++) {
+  for (int y = rowTop; y < rowBottom; y++) {
     for (int x = 0; x < PTL_SPLIT_X; x++) {
       const int p = y * IMG_W + x;
       g_inkMask[p] = labelLuminance(p) < textLimit;
@@ -807,7 +890,7 @@ static void detectPtlLabel(DetectResult& best) {
   PtlGlyph glyphs[96];
   int glyphCount = 0;
   for (int x = 0; x < PTL_SPLIT_X; x++) {
-    for (int y = 0; y < IMG_H; y++) {
+    for (int y = rowTop; y < rowBottom; y++) {
       const int p = y * IMG_W + x;
       if (g_inkMask[p] != 1) continue;
       int left = x, top = y, right = x + 1, bottom = y + 1;
@@ -822,7 +905,7 @@ static void detectPtlLabel(DetectResult& best) {
         top = min(top, py);
         bottom = max(bottom, py + 1);
         const int neighbors[4] = {point - 1, point + 1, point - IMG_W, point + IMG_W};
-        const bool inBounds[4] = {px > 0, px + 1 < PTL_SPLIT_X, py > 0, py + 1 < IMG_H};
+        const bool inBounds[4] = {px > 0, px + 1 < PTL_SPLIT_X, py > rowTop, py + 1 < rowBottom};
         for (int i = 0; i < 4; i++) {
           if (!inBounds[i] || g_inkMask[neighbors[i]] != 1) continue;
           g_inkMask[neighbors[i]] = 2;
@@ -831,8 +914,8 @@ static void detectPtlLabel(DetectResult& best) {
       }
 
       const int w = right - left, h = bottom - top;
-      if (left == 0 || right == PTL_SPLIT_X || top == 0 || bottom == IMG_H) continue;
-      if (h < 7 || w * 100 < h * 24 || w * 100 > h * 135 || tail * 5 < w * h) continue;
+      if (left == 0 || right == PTL_SPLIT_X || top == rowTop || bottom == rowBottom) continue;
+      if (h < 7 || w * 100 < h * 18 || w * 100 > h * 135 || tail * 5 < w * h) continue;
       if (glyphCount == 96) return;
       glyphs[glyphCount].x0 = left;
       glyphs[glyphCount].y0 = top;
@@ -843,11 +926,12 @@ static void detectPtlLabel(DetectResult& best) {
     }
   }
 
-  int bestScore = 63;
+  int bestRank = 0;
   for (int i = 0; i + 4 < glyphCount; i++) {
     const int left = glyphs[i].x0, baseline = glyphs[i].y1;
     int top = glyphs[i].y0, right = glyphs[i].x1, bottom = baseline;
     const int h = baseline - top;
+    if ((right - left) * 100 < h * 24) continue;
     int group[5];
     group[0] = i;
     int count = 1;
@@ -855,6 +939,8 @@ static void detectPtlLabel(DetectResult& best) {
       const int gap = glyphs[j].x0 - right;
       const int height = glyphs[j].y1 - glyphs[j].y0;
       if (gap > h) break;
+      // Strong horizontal compression can leave only a narrow L.
+      if ((glyphs[j].x1 - glyphs[j].x0) * 100 < height * 24 && count != 2) continue;
       if (gap < -1 || abs(glyphs[j].y1 - baseline) * 3 > h || height * 10 < 6 * h || height * 10 > 13 * h) continue;
       right = glyphs[j].x1;
       top = min(top, (int)glyphs[j].y0);
@@ -864,7 +950,14 @@ static void detectPtlLabel(DetectResult& best) {
     }
 
     const int w = right - left, height = bottom - top;
-    if (count != 5 || w * 10 < height * 35 || w * 10 > height * 60) continue;
+    if (count != 5 || w * 10 < height * 20 || w * 10 > height * 60) continue;
+    const bool narrowLabel = w * 10 < height * 35;
+    // The lowercase o is shorter than N. A numeral 0 usually reaches the cap line.
+    const PtlGlyph& n = glyphs[group[3]];
+    const PtlGlyph& o = glyphs[group[4]];
+    if ((o.y1 - o.y0) * 100 > (n.y1 - n.y0) * 93) continue;
+    const PtlGlyph& l = glyphs[group[2]];
+    if (!narrowLabel && (l.x1 - l.x0) * 100 < (l.y1 - l.y0) * 24) continue;
     int intersection = 0, unionCount = 0;
     for (int ty = 0; ty < 12; ty++) {
       const int row = (top + ((2 * ty + 1) * height) / 24) * IMG_W;
@@ -881,15 +974,21 @@ static void detectPtlLabel(DetectResult& best) {
     }
 
     const int score = (100 * intersection) / unionCount;
-    if (score <= bestScore) continue;
+    // Prefer the reference proportions and require firmer glyph matches for a narrow label.
+    const int rank = score + (narrowLabel ? 0 : 100);
+    // Accept more variation in the word's spacing in a confirmed letter row
+    // only when each of the five individual glyphs matches more strongly.
+    const int minWordScore = narrowLabel ? 57 : (rowRetry ? 56 : 64);
+    if (score < minWordScore || rank <= bestRank) continue;
+    const int minGlyphScore = narrowLabel ? 60 : (rowRetry ? 52 : 45);
     int matched = 0;
     for (; matched < 5; matched++) {
       const int index = group[matched];
-      if (!matchesPtlGlyph(glyphs[index], FIRST_LABEL_GLYPH_MARK + index, matched)) break;
+      if (!matchesPtlGlyph(glyphs[index], FIRST_LABEL_GLYPH_MARK + index, matched, minGlyphScore)) break;
     }
     if (matched != 5) continue;
 
-    bestScore = score;
+    bestRank = rank;
     best.px0 = left;
     best.py0 = top;
     best.px1 = right;
@@ -941,7 +1040,8 @@ best.whiteCount = totalWhite;
 
 if (totalWhite < 500) return best;
 
-detectPtlLabel(best);
+const int labelLimit = ptlLabelBackground(0, IMG_H) * 56 / 100;
+detectPtlLabel(best, labelLimit, 0, IMG_H, false);
 if (best.px1 == 0) {
   snprintf(best.diag, sizeof(best.diag), "Looking for PTL No text on the left");
 } else {
@@ -1052,6 +1152,14 @@ int separatedInkCount = 0;
 for (int y = minY; y <= maxY; y++) {
 
 int ro = y * IMG_W;
+int rowR = 0, rowG = 0, rowB = 0, rowWhite = 0;
+for (int x = minX; x <= maxX; x += 8) {
+  const int p = ro + x;
+  if (!g_whiteMask[p]) continue;
+  rowR += g_r[p]; rowG += g_g[p]; rowB += g_b[p]; rowWhite++;
+}
+const bool cyanRow = rowWhite >= 6 && rowG - rowR >= 12 * rowWhite &&
+    rowB - rowR >= 12 * rowWhite;
 
 for (int x = minX; x <= maxX; x++) {
 
@@ -1067,7 +1175,9 @@ const bool hasContrast = drop >= g_inkMinDrop;
 const bool darkColored = hasContrast && max(max(r, g), b) <= darkInkLimit &&
     ((g >= r + 10 && g >= b + 3) || (b >= g + 4 && b >= r + 3));
 const bool warmColored = hasContrast && r >= b + 12 && db - dr >= 30;
-const bool separated = darkColored || warmColored;
+const bool mutedBrown = hasContrast && cyanRow && max(max(r, g), b) <= darkInkLimit &&
+    r >= g - 5 && r >= b + 6;
+const bool separated = darkColored || warmColored || mutedBrown;
 g_inkMask[p] = (hasContrast && dropSpread >= 24 ? standardInk : 0) |
                (separated ? separatedInk : 0);
 separatedInkCount += separated;
@@ -1363,11 +1473,51 @@ int rightGapPct = (rightGapCnt * 100) / 40;
             int hVal, sVal, vVal, rvVal;
             int cScore = colorMatchScore(bestK, avgR, avgG, avgB, bgR, bgG, bgB, hVal, sVal, vVal, rvVal);
 
+            const bool orangeNearYellow = bestK == 0 && bestIou >= 84 && hVal >= 46 && hVal <= 51;
+            const bool darkColoredLetter = (bestK == 3 && bestIou >= 65) ||
+                (bestK == 5 && bestIou >= 60);
+            if (structOk && cScore < 70 && (orangeNearYellow || darkColoredLetter)) {
+              // Other rows can skew the white component's average. Measure
+              // the white margin immediately beside this D or F before retrying.
+              int localR = 0, localG = 0, localB = 0, localCount = 0;
+              for (int y = iyMin; y <= iyMax; y += 2) {
+                const int row = y * IMG_W;
+                for (int x = lx0; x < lx1; x += 2) {
+                  const int p = row + x;
+                  if (!g_whiteMask[p]) continue;
+                  localR += g_r[p]; localG += g_g[p]; localB += g_b[p]; localCount++;
+                }
+              }
+              if (localCount > 0) {
+                localR /= localCount;
+                localG /= localCount;
+                localB /= localCount;
+                if (orangeNearYellow) {
+                  // Correct a small green cast before classifying a clear A.
+                  if (localG >= localR + 12) {
+                    cScore = colorMatchScore(bestK, avgR, avgG - min(12, (localG - localR) / 2), avgB,
+                                             localR, localG, localB, hVal, sVal, vVal, rvVal);
+                  }
+                } else {
+                  cScore = colorMatchScore(bestK, avgR, avgG, avgB, localR, localG, localB,
+                                           hVal, sVal, vVal, rvVal);
+                }
+              }
+            }
+
+            // A camera cast can move purple D toward blue. Limit this
+            // fallback to a strong D match with red close to green.
+            if (cScore < 70 && bestK == 3 && bestIou >= 72 &&
+                isMutedViolet(hVal, sVal, rvVal, avgR, avgG, avgB)) {
+              cScore = 70;
+            }
+
             if (structOk && cScore >= 70 && bestIou >= g_minIouPct) {
               if (bestK == 0) structOk = hasAShape(candRows, bestIou);
               if (bestK == 1) structOk = hasBShape(candRows);
               if (bestK == 3) structOk = hasDShape(candRows);
-              if (bestK == 5) structOk = hasFShape(candRows);
+              if (bestK == 4) structOk = hasEShape(candRows);
+              if (bestK == 5) structOk = hasFShape(candRows, bestIou);
             }
 
             if (best.ptlIdx < 0 && bestIou >= 42 && bestIou > bestRejectIou) {
@@ -1405,6 +1555,20 @@ int rightGapPct = (rightGapCnt * 100) / 40;
         }
       }
       }
+    }
+  }
+  if (best.ptlIdx >= 0 && best.px1 == 0) {
+    // A workstation screen can brighten or tint the label unevenly. Retry the
+    // complete five-glyph check using the background beside the detected letter.
+    const int rowTop = max(0, best.by - best.bh / 2);
+    const int rowBottom = min(IMG_H, best.by + best.bh + best.bh / 2);
+    const int background = ptlLabelBackground(rowTop, rowBottom);
+    detectPtlLabel(best, labelLimit, rowTop, rowBottom, true);
+    if (best.px1 == 0) detectPtlLabel(best, background * 58 / 100, rowTop, rowBottom, true);
+    if (best.px1 == 0) detectPtlLabel(best, background * 66 / 100, rowTop, rowBottom, true);
+    const int overlap = min(best.py1, best.by + best.bh) - max(best.py0, best.by);
+    if (best.px1 > 0 && overlap * 100 < min(best.py1 - best.py0, best.bh) * 35) {
+      best.px0 = best.py0 = best.px1 = best.py1 = 0;
     }
   }
   if (best.ptlIdx >= 0 && best.px1 == 0) {
