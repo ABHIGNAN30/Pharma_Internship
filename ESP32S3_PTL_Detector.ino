@@ -1746,9 +1746,9 @@ button.start{background:#16a34a;width:100%;padding:10px;font-size:15px;font-weig
 
 <div class="btns">
 
-<button id="b_vflip" class="alt" onclick="tog('vflip',this)">V-Flip</button>
+<button id="b_vflip" class="on" onclick="tog('vflip',this)">V-Flip</button>
 
-<button id="b_hmirror" class="alt" onclick="tog('hmirror',this)">H-Mirror</button>
+<button id="b_hmirror" class="on" onclick="tog('hmirror',this)">H-Mirror</button>
 
 <button id="b_aec" class="on" onclick="tog('aec',this)">Auto Exposure: ON</button>
 
@@ -1778,7 +1778,7 @@ button.start{background:#16a34a;width:100%;padding:10px;font-size:15px;font-weig
 
 const letters=['A','B','C','D','E','F'];
 
-const st={cam_run:1,vflip:0,hmirror:0,aec:1,awb:1,torch:0,relax_col:0};
+const st={cam_run:1,vflip:1,hmirror:1,aec:1,awb:1,torch:0,relax_col:0};
 
 function setVar(k,v,id){ document.getElementById(id).textContent=v; fetch(`/control?var=${k}&val=${v}`); }
 
@@ -2189,6 +2189,14 @@ s->set_exposure_ctrl(s, 1);
 
 s->set_aec2(s, 1);
 
+s->set_hmirror(s, 1);
+
+// Apply vertical flip once the sensor is producing frames after a cold boot.
+camera_fb_t* startupFrame = esp_camera_fb_get();
+if (startupFrame) esp_camera_fb_return(startupFrame);
+
+const int vflipResult = s->set_vflip(s, 1);
+Serial.printf("[CAMERA] Startup V-Flip result: %d\n", vflipResult);
 }
 
 return true;
