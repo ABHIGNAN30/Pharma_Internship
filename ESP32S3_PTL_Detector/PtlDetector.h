@@ -313,6 +313,25 @@ static bool hasBShape(const uint16_t rows[20]) {
   return false;
 }
 
+static bool hasFollowingBlueStroke(int left, int right, int top, int height, uint8_t blueInk) {
+  // Require a substantial stroke next to the B before treating it as part
+  // of a blue string. Isolated pixels in the margin do not count.
+  const int middle = top + height / 2;
+  const int bottom = top + height;
+  int consecutive = 0;
+  for (int x = left; x < right; x++) {
+    int upper = 0, lower = 0;
+    for (int y = top; y < middle; y++) upper += (g_inkMask[y * IMG_W + x] & blueInk) != 0;
+    for (int y = middle; y < bottom; y++) lower += (g_inkMask[y * IMG_W + x] & blueInk) != 0;
+    if (upper * 6 >= height && lower * 6 >= height) {
+      if (++consecutive >= max(2, height / 20)) return true;
+    } else {
+      consecutive = 0;
+    }
+  }
+  return false;
+}
+
 static bool hasEShape(const uint16_t rows[20]) {
   // The long top and middle arms distinguish E from a yellow L.
   int topArmRows = 0, middleArmRows = 0;
@@ -322,7 +341,9 @@ static bool hasEShape(const uint16_t rows[20]) {
   for (int y = 6; y <= 14; y++) {
     if (popcount16(rows[y] & 0x00FFU) >= 3) middleArmRows++;
   }
-  return topArmRows >= 2 && middleArmRows >= 2;
+  // E has open gaps between its arms. A grid can match all three arms
+  // but closes the gaps along its right edge.
+  return topArmRows >= 2 && middleArmRows >= 2 && countGlyphOpenings(rows, 12) == 0;
 }
 
 static bool hasFShape(const uint16_t rows[20], int iou) {
@@ -1139,7 +1160,10 @@ int rightGapPct = (rightGapCnt * 100) / 40;
 
             if (structOk && cScore >= 70 && bestIou >= g_minIouPct) {
               if (bestK == 0) structOk = hasAShape(candRows, bestIou);
-              if (bestK == 1) structOk = hasBShape(candRows);
+              if (bestK == 1) {
+                const int neighborEnd = min(maxX + 1, rx0 + iw * 2 / 3);
+                structOk = hasBShape(candRows) && !hasFollowingBlueStroke(rx0, neighborEnd, iyMin, ih, blueInk);
+              }
               if (bestK == 3) structOk = hasDShape(candRows);
               if (bestK == 4) structOk = hasEShape(candRows);
               if (bestK == 5) {
@@ -1198,6 +1222,10 @@ int rightGapPct = (rightGapCnt * 100) / 40;
       // Retry faint PTL No strokes after confirming a blue B or green C.
       detectPtlLabel(best, background * 73 / 100, rowTop, rowBottom, true);
     }
+    // Blur on the original card can bridge the gaps between P, T and L.
+    // Try the darker cores of the strokes in the confirmed letter's row.
+    if (best.px1 == 0) detectPtlLabel(best, background * 46 / 100, rowTop, rowBottom, true);
+    if (best.px1 == 0) detectPtlLabel(best, background * 52 / 100, rowTop, rowBottom, true);
     const int overlap = min(best.py1, best.by + best.bh) - max(best.py0, best.by);
     if (best.px1 > 0 && overlap * 100 < min(best.py1 - best.py0, best.bh) * 35) {
       best.px0 = best.py0 = best.px1 = best.py1 = 0;
