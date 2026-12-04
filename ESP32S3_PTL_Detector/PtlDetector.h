@@ -345,6 +345,28 @@ static bool hasFShape(const uint16_t rows[20], int iou) {
       hasLeftStem(rows, 8) && countGlyphOpenings(rows, 12) == 0;
 }
 
+static bool hasBottomArm(int x, int y, int w, int h, int inkLuma, int paperLuma) {
+  // The separated mask can lose an E's bottom arm. Check the underlying
+  // image to the right of the stem before accepting the shape as F.
+  const int left = x + w * 55 / 100;
+  const int right = x + w * 90 / 100;
+  const int bottom = min(IMG_H, y + h + h / 16);
+  const int limit = inkLuma + (paperLuma - inkLuma) / 3;
+  int consecutive = 0;
+  for (int yy = y + h * 3 / 4; yy < bottom; yy++) {
+    int darkPixels = 0;
+    for (int p = yy * IMG_W + left; p < yy * IMG_W + right; p++) {
+      if (g_r[p] + 2 * g_g[p] + g_b[p] <= limit) darkPixels++;
+    }
+    if (darkPixels * 4 >= (right - left) * 3) {
+      if (++consecutive >= max(2, h / 24)) return true;
+    } else {
+      consecutive = 0;
+    }
+  }
+  return false;
+}
+
 
 
 // ============================================================================
@@ -434,7 +456,8 @@ static int ptlLabelBackground(int top, int bottom) {
   return brightCount < 200 ? 0 : brightSum / brightCount;
 }
 
-static void detectPtlLabel(DetectResult& best, int textLimit, int rowTop, int rowBottom, bool rowRetry) {
+static void detectPtlLabel(DetectResult& best, int textLimit, int rowTop, int rowBottom, bool rowRetry,
+                           bool smallWorkstationRetry = false) {
   if (textLimit == 0) return;
   // Normalized PTL No glyphs from the reference cards, in 16-bit sections.
   static const uint16_t LABEL[12][3] = {
@@ -444,6 +467,15 @@ static void detectPtlLabel(DetectResult& best, int textLimit, int rowTop, int ro
     {0xFC18, 0x3006, 0x6CE3}, {0xF018, 0x3006, 0x3CC3},
     {0xC018, 0x3006, 0x3CC3}, {0xC018, 0x3006, 0x1CE7},
     {0xC018, 0x3E06, 0x1C7E}, {0x0000, 0x0802, 0x041C}
+  };
+  // The workstation display has a wider gap before "No" and angled strokes.
+  static const uint16_t WORKSTATION_LABEL[12][3] = {
+    {0x7E7F, 0x9801, 0xC600}, {0x7F7F, 0x9803, 0xE600},
+    {0x770C, 0x1803, 0xE600}, {0x630C, 0x1803, 0xE63E},
+    {0xE30C, 0x3803, 0xF667}, {0xE70C, 0x3803, 0x3E63},
+    {0xFE0C, 0x3803, 0x3C63}, {0xFC1C, 0x3003, 0x1CE3},
+    {0xE01C, 0x3003, 0x1CE3}, {0xE01C, 0x3803, 0x1C66},
+    {0xC018, 0x3F03, 0x0C3C}, {0xC008, 0x1C00, 0x0000}
   };
 
   // Segment the text by brightness contrast. Keep its pixels for template matching.
@@ -518,6 +550,8 @@ static void detectPtlLabel(DetectResult& best, int textLimit, int rowTop, int ro
 
     const int w = right - left, height = bottom - top;
     if (count != 5 || w * 10 < height * 20 || w * 10 > height * 60) continue;
+    const bool smallLabel = height <= 20;
+    if (smallWorkstationRetry && !smallLabel) continue;
     const bool narrowLabel = w * 10 < height * 35;
     // The lowercase o is shorter than N. A numeral 0 usually reaches the cap line.
     const PtlGlyph& n = glyphs[group[3]];
@@ -526,6 +560,7 @@ static void detectPtlLabel(DetectResult& best, int textLimit, int rowTop, int ro
     const PtlGlyph& l = glyphs[group[2]];
     if (!narrowLabel && (l.x1 - l.x0) * 100 < (l.y1 - l.y0) * 24) continue;
     int intersection = 0, unionCount = 0;
+    int workstationIntersection = 0, workstationUnion = 0;
     for (int ty = 0; ty < 12; ty++) {
       const int row = (top + ((2 * ty + 1) * height) / 24) * IMG_W;
       for (int section = 0; section < 3; section++) {
@@ -537,17 +572,24 @@ static void detectPtlLabel(DetectResult& best, int textLimit, int rowTop, int ro
         }
         intersection += popcount16(bits & LABEL[ty][section]);
         unionCount += popcount16(bits | LABEL[ty][section]);
+        workstationIntersection += popcount16(bits & WORKSTATION_LABEL[ty][section]);
+        workstationUnion += popcount16(bits | WORKSTATION_LABEL[ty][section]);
       }
     }
 
     const int score = (100 * intersection) / unionCount;
-    // Prefer the reference proportions and require firmer glyph matches for a narrow label.
-    const int rank = score + (narrowLabel ? 0 : 100);
     // Accept more variation in the word's spacing in a confirmed letter row
     // only when each of the five individual glyphs matches more strongly.
     const int minWordScore = narrowLabel ? 57 : (rowRetry ? 56 : 64);
-    if (score < minWordScore || rank <= bestRank) continue;
-    const int minGlyphScore = narrowLabel ? 60 : (rowRetry ? 52 : 45);
+    const bool referenceMatch = !smallWorkstationRetry && score >= minWordScore;
+    const int workstationScore = (100 * workstationIntersection) / workstationUnion;
+    const int gapBeforeNo = n.x0 - l.x1;
+    if (!referenceMatch &&
+        (workstationScore < (smallLabel ? 55 : 58) || gapBeforeNo * 100 < height * (smallLabel ? 55 : 58))) continue;
+    // Keep the original match preferred when both styles appear in one frame.
+    const int rank = referenceMatch ? score + (narrowLabel ? 100 : 200) : workstationScore;
+    if (rank <= bestRank) continue;
+    const int minGlyphScore = referenceMatch ? (narrowLabel ? 60 : (rowRetry ? 52 : 45)) : (smallLabel ? 60 : 64);
     int matched = 0;
     for (; matched < 5; matched++) {
       const int index = group[matched];
@@ -607,8 +649,19 @@ best.whiteCount = totalWhite;
 
 if (totalWhite < 500) return best;
 
-const int labelLimit = ptlLabelBackground(0, IMG_H) * 56 / 100;
+const int labelBackground = ptlLabelBackground(0, IMG_H);
+const int labelLimit = labelBackground * 56 / 100;
 detectPtlLabel(best, labelLimit, 0, IMG_H, false);
+if (best.px1 == 0) {
+  // Small or blurred text can have lighter strokes. Retry with the same
+  // five-glyph and frame-edge checks at a higher luminance cutoff.
+  detectPtlLabel(best, labelBackground * 78 / 100, 0, IMG_H, false);
+}
+if (best.px1 == 0) {
+  // At a distance the workstation text has fewer solid pixels after
+  // downsampling. Use a lighter cutoff only for its small-label pattern.
+  detectPtlLabel(best, labelBackground * 91 / 100, 0, IMG_H, false, true);
+}
 if (best.px1 == 0) {
   snprintf(best.diag, sizeof(best.diag), "Looking for PTL No text on the left");
 } else {
@@ -1089,7 +1142,10 @@ int rightGapPct = (rightGapCnt * 100) / 40;
               if (bestK == 1) structOk = hasBShape(candRows);
               if (bestK == 3) structOk = hasDShape(candRows);
               if (bestK == 4) structOk = hasEShape(candRows);
-              if (bestK == 5) structOk = hasFShape(candRows, bestIou);
+              if (bestK == 5) {
+                structOk = hasFShape(candRows, bestIou) &&
+                    !hasBottomArm(ixMin, iyMin, iw, ih, avgR + 2 * avgG + avgB, bgR + 2 * bgG + bgB);
+              }
             }
 
             if (best.ptlIdx < 0 && bestIou >= 42 && bestIou > bestRejectIou) {

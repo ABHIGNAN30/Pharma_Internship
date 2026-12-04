@@ -98,15 +98,15 @@ static const int LED_PINS[6] = {
 
 1, // LED 1 -> PTL A (Orange)
 
-14, // LED 2 -> PTL B (Blue)
+42, // LED 2 -> PTL B (Blue)
 
-21, // LED 3 -> PTL C (Green)
+41, // LED 3 -> PTL C (Green)
 
-41, // LED 4 -> PTL D (Purple)
+38, // LED 4 -> PTL D (Purple)
 
-42, // LED 5 -> PTL E (Yellow)
+47, // LED 5 -> PTL E (Yellow)
 
-47 // LED 6 -> PTL F (Brown)
+21 // LED 6 -> PTL F (Brown)
 
 };
 
