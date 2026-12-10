@@ -140,8 +140,13 @@ button.start{background:#16a34a;width:100%;padding:10px;font-size:15px;font-weig
 
 <button id="b_awb" class="on" onclick="tog('awb',this)">Auto WB: ON</button>
 
+)rawliteral"
+#if !PTL_TFT_ENABLED
+R"rawliteral(
 <button id="b_torch" class="alt" onclick="tog('torch',this)">Board LED (IO2)</button>
-
+)rawliteral"
+#endif
+R"rawliteral(
 </div>
 
 <h3>PTL Detector Tuning</h3>
@@ -438,10 +443,12 @@ static void applyCameraControl(const CameraControl& control) {
   else if (strcmp(var, "min_iou") == 0) g_minIouPct = constrain(val, 30, 80);
   else if (strcmp(var, "ink_drop") == 0) g_inkMinDrop = constrain(val, 15, 70);
   else if (strcmp(var, "relax_col") == 0) g_relaxedColor = (val != 0);
+#if !PTL_TFT_ENABLED
   else if (strcmp(var, "torch") == 0) {
     g_torchOn = (val != 0);
     digitalWrite(ONBOARD_LED_PIN, g_torchOn ? HIGH : LOW);
   }
+#endif
 
   if (g_camRunning && strcmp(var, "cam_run") != 0) Serial.printf("[CTRL] %s = %d\n", var, val);
 }

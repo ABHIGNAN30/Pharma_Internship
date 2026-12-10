@@ -119,3 +119,15 @@ static const char* PTL_COLORS[6] = {"Orange", "Blue", "Green", "Purple", "Yellow
 
 
 #define LED_ACTIVE_LOW 0
+
+// Either 240x320 ILI9341 SPI module uses this wiring.
+// With the TFT enabled, GPIO2 is its reset and the board's torch is unavailable.
+#define PTL_TFT_ENABLED 1
+#define PTL_TFT_OFFLINE_ONLY 1 // Set to 0 if you also want the browser preview.
+static constexpr int TFT_SCK = 39;
+static constexpr int TFT_MOSI = 40;
+static constexpr int TFT_DC = 14;
+static constexpr int TFT_CS = 48;
+static constexpr int TFT_RESET = 2;
+static constexpr int TFT_ROTATION = 1; // 1 or 3 for landscape
+static constexpr unsigned long TFT_FRAME_INTERVAL_MS = 500;

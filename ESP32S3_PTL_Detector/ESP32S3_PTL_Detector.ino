@@ -35,6 +35,10 @@ ESP32-S3-WROOM-1 (N16R8) — PTL No (A–F) Detector v3.3
 #include "Camera.h"
 #include "WiFiConnection.h"
 
+#if PTL_TFT_ENABLED
+#include "TftDisplay.h"
+#endif
+
 void setup() {
 
 Serial.begin(115200);
@@ -45,9 +49,13 @@ Serial.println("\n=== ESP32-S3 PTL Detector v3.3 Starting ===");
 
 
 
+#if PTL_TFT_ENABLED
+PtlTft::begin();
+#else
 pinMode(ONBOARD_LED_PIN, OUTPUT);
 
 digitalWrite(ONBOARD_LED_PIN, LOW);
+#endif
 
 for (int i = 0; i < 6; i++) pinMode(LED_PINS[i], OUTPUT);
 
@@ -113,11 +121,21 @@ g_lastRes.ptlIdx = -1;
 
 
 
-if (!initCamera()) { Serial.println("[ERROR] Check camera ribbon and restart."); while (true) delay(1000); }
+if (!initCamera()) {
+  Serial.println("[ERROR] Check camera ribbon and restart.");
+#if PTL_TFT_ENABLED
+  PtlTft::showMessage(PtlTft::View::Unavailable, "Check camera ribbon");
+#endif
+  while (true) delay(1000);
+}
 
 
 
+#if PTL_TFT_ENABLED && PTL_TFT_OFFLINE_ONLY
+WiFi.mode(WIFI_OFF);
+#else
 initWiFi();
+#endif
 
 Serial.println("Serial commands: s = Start/Stop | d = debug | h = show IP");
 
@@ -152,7 +170,13 @@ else if (c == 'h' || c == 'H') { if (g_wifiConnected) Serial.printf("Web UI: htt
 
 
 
-if (!g_camRunning) { delay(25); return; }
+if (!g_camRunning) {
+#if PTL_TFT_ENABLED
+  PtlTft::showMessage(PtlTft::View::Stopped, "Camera stopped");
+#endif
+  delay(25);
+  return;
+}
 
 
 
@@ -165,6 +189,9 @@ if (!captureRgb565(g_frameBuf)) {
   g_lastFrameMs = millis() - t0;
   updatePtlState(g_lastRes);
   publishPreview(false);
+#if PTL_TFT_ENABLED
+  PtlTft::showMessage(PtlTft::View::Unavailable, "Camera frame unavailable", g_activePTL);
+#endif
   delay(40);
   return;
 }
@@ -187,7 +214,15 @@ g_lastFrameMs = millis() - t0;
 
 
 updatePtlState(res);
+#if PTL_TFT_ENABLED
+// The web preview swaps the two frame buffers. Keep the just-drawn frame
+// for the TFT, including when the sketch is running without a network.
+const uint8_t* tftFrame = g_frameBuf;
+#endif
 publishPreview(true);
+#if PTL_TFT_ENABLED
+PtlTft::update(tftFrame, res, g_activePTL);
+#endif
 
 unsigned long now = millis();
 
